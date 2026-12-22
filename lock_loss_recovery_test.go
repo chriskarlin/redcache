@@ -179,6 +179,17 @@ func TestLockRecovery_FollowerAfterWriteAndDelete(t *testing.T) {
 				})
 			}()
 			awaitLockRecoveryTest(t, started)
+			// The client cache can still serve the seed until the invalidation for
+			// the write lock arrives. Wait for it, or the follower hits the seed
+			// and never waits on the lock.
+			for {
+				_, found, err := cache.Peek[string, string](ctx, time.Minute, key)
+				require.NoError(t, err)
+				if !found {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
 			done := startRecoveryGet(ctx, cache, []string{key}, false, func(context.Context, []string) (map[string]string, error) {
 				return map[string]string{key: reloadedValue}, nil
 			})
