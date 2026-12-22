@@ -488,6 +488,36 @@ func TestMetrics_RedisErrorOnSetReadFailure(t *testing.T) {
 	require.Contains(t, metrics.redisErrOps, "read", "Set read failure must be tagged op=read")
 }
 
+func (m *capturingMetrics) ops() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string{}, m.redisErrOps...)
+}
+
+// Callers that cancel while Redis hangs see only context.Canceled. Skipping
+// those errors would hide the outage from RedisError.
+func TestMetrics_RedisErrorCountsCanceledCommand(t *testing.T) {
+	t.Parallel()
+	metrics := &capturingMetrics{}
+	client := &redcache.ReadTestClient{Cached: []rueidis.RedisResult{
+		redcache.RedisResultForTest(t, rueidis.RedisMessage{}, context.Canceled),
+	}}
+	conn, err := redcache.Open(rueidis.ClientOption{InitAddress: addr},
+		redcache.WithMetrics(metrics),
+		redcache.WithClientBuilder(func(rueidis.ClientOption) (rueidis.Client, error) { return client, nil }),
+	)
+	require.NoError(t, err)
+	t.Cleanup(conn.Close)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// Slot zero matches the fake client's zero-value builder.
+	_, _, err = redcache.New(conn, redcache.StringCodec{}).Peek[string, string](ctx, time.Minute, "read:{3560}")
+
+	require.ErrorIs(t, err, context.Canceled)
+	require.Equal(t, []string{"read"}, metrics.ops())
+}
+
 func openWriteBackTestCache(t *testing.T) (*redcache.Cache, *redcache.Conn, *capturingMetrics) {
 	t.Helper()
 	metrics := &capturingMetrics{}

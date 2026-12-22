@@ -187,7 +187,7 @@ func (rca *cacheAside) tryGet(ctx context.Context, ttl time.Duration, key string
 		return cacheReadResult{untracked: untracked}, errNotFound
 	}
 	if err != nil {
-		rca.emitRedisCmdError(ctx, "read", err)
+		rca.emitRedisError("read")
 		return cacheReadResult{}, fmt.Errorf("read key %q: %w", key, err)
 	}
 	if strings.HasPrefix(val, rca.lockPrefix) {
@@ -271,7 +271,7 @@ func (rca *cacheAside) tryLock(ctx context.Context, key string) (string, error) 
 	if err == nil {
 		return "", fmt.Errorf("lock key %q: %w", key, errLockFailed)
 	}
-	rca.emitRedisCmdError(ctx, "lock", err)
+	rca.emitRedisError("lock")
 	return "", fmt.Errorf("lock key %q: %w", key, err)
 }
 
@@ -279,7 +279,7 @@ func (rca *cacheAside) setWithLock(ctx context.Context, ttl time.Duration, key s
 	resp := setKeyLua.Exec(ctx, rca.client, []string{key}, []string{valLock.lockVal, valLock.val, strconv.FormatInt(ttl.Milliseconds(), 10)})
 	if err := resp.Error(); err != nil {
 		if !rueidis.IsRedisNil(err) {
-			rca.emitRedisCmdError(ctx, "set", err)
+			rca.emitRedisError("set")
 			return "", fmt.Errorf("set key %q: %w", key, err)
 		}
 		rca.emitLockLost(key)
